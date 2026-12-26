@@ -1,0 +1,31 @@
+# Local build output
+/build-target/
+/app/src-tauri/target/
+/green/
+
+# Local toolchain config and legacy Tauri frontend
+/app/.cargo/
+/app/node_modules/
+/app/dist/
+/app/app.js
+/app/index.html
+/app/style.css
+/app/package.json
+/app/package-lock.json
+/app/src-tauri/examples/
+/app/src-tauri/icons/
+/app/src-tauri/ui/test.slint
+
+# Internal notes and scratch work
+/GITHUB爆款方案.md
+/交付说明.md
+/规划与架构.md
+/demo.html
+/research/
+/ego/
+/_prep/
+/_smoke/
+
+# Local test recordings
+/*.mp4
+/*.miora

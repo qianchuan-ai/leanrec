@@ -1,0 +1,679 @@
+// LeanRec · Capture Console
+// 交互思路：把「设置表单」改成一台相机式录制控制台：
+// 中间是取景框舞台，目标/清晰度是画面上的胶囊，鼠标/系统声音/麦克风做成三颗旋钮，
+// 底部只有一个大圆盘快门；选择录制对象时从舞台内展开抽屉，而不是常驻一列下拉框。
+
+component TargetRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 42px;
+    border-radius: 11px;
+    background: root.selected ? #12332f : #141c24;
+    border-width: 1px;
+    border-color: root.selected ? #2dd4a7 : #232f3b;
+
+    Rectangle {
+        x: 12px;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 1.5px;
+        border-color: root.selected ? #2dd4a7 : #536170;
+        background: transparent;
+
+        Rectangle {
+            x: (parent.width - 6px) / 2;
+            y: (parent.height - 6px) / 2;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.selected ? #2dd4a7 : transparent;
+        }
+    }
+
+    Text {
+        x: 38px;
+        y: 0;
+        width: parent.width - 98px;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? #f1f5f9 : #a9b6c4;
+        font-size: 12.5px;
+        vertical-alignment: center;
+        horizontal-alignment: left;
+        overflow: TextOverflow.elide;
+        wrap: no-wrap;
+    }
+
+    Text {
+        x: parent.width - 58px;
+        y: 0;
+        width: 44px;
+        height: parent.height;
+        text: root.selected ? "当前" : "";
+        color: #7fe3cb;
+        font-size: 10px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component OptionDial inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    callback toggled();
+
+    height: 64px;
+    background: transparent;
+
+    Rectangle {
+        x: (parent.width - 36px) / 2;
+        y: 0;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: root.checked ? #12332f : #10171f;
+        border-width: 1.5px;
+        border-color: root.checked ? #2dd4a7 : #2b3744;
+
+        Rectangle {
+            x: (parent.width - 14px) / 2;
+            y: (parent.height - 14px) / 2;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? #2dd4a7 : #33404d;
+        }
+    }
+
+    Text {
+        x: 0;
+        y: 41px;
+        width: parent.width;
+        height: 20px;
+        text: root.label;
+        color: root.checked ? #e2e8f0 : #7c8b9a;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+export component App inherits Window {
+    preferred-width: 480px;
+    preferred-height: 560px;
+    title: "LeanRec · 轻录";
+    background: #0b0f14;
+
+    in property <[string]> targets;
+    in-out property <int> target-index: 0;
+    in property <bool> picked-target: false;
+    in-out property <bool> opt-cursor: true;
+    in-out property <bool> opt-sysaudio: true;
+    in-out property <bool> opt-mic: false;
+    in-out property <int> quality: 0;
+    in property <string> status-text: "状态：就绪";
+    in property <string> output-path: "";
+    in-out property <string> output-dir: "";
+    in property <bool> recording: false;
+    in-out property <bool> rec-pulse: false;
+
+    callback start_requested();
+    callback stop_requested();
+    callback open_folder_requested();
+    callback target_selected(int);
+    callback browse_folder_requested();
+
+    // 本地 UI 状态：目标选择抽屉是否展开
+    in-out property <bool> show-targets: false;
+
+    property <string> current-target: (root.targets.length > 0 && root.target-index >= 0 && root.target-index < root.targets.length)
+        ? root.targets[root.target-index]
+        : "未找到录制对象";
+    property <string> output-display: root.output-path != ""
+        ? root.output-path
+        : (root.output-dir != "" ? root.output-dir : "默认视频目录");
+
+    // ── 顶部品牌与状态 ───────────────────────────────────────────
+    Rectangle {
+        x: 16px;
+        y: 14px;
+        width: 30px;
+        height: 30px;
+        border-radius: 10px;
+        background: #121c25;
+        border-width: 1px;
+        border-color: #2a3a48;
+
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: #f05252;
+            x: 9px;
+            y: 9px;
+        }
+    }
+
+    Text {
+        x: 56px;
+        y: 12px;
+        width: 180px;
+        height: 22px;
+        text: "LeanRec";
+        color: #f8fafc;
+        font-size: 17px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 56px;
+        y: 32px;
+        width: 180px;
+        height: 16px;
+        text: "轻录 · 无 FFmpeg";
+        color: #7f8c9a;
+        font-size: 10.5px;
+        vertical-alignment: center;
+    }
+
+    // 状态胶囊
+    Rectangle {
+        x: parent.width - 16px - 190px;
+        y: 16px;
+        width: 190px;
+        height: 28px;
+        border-radius: 14px;
+        background: #101820;
+        border-width: 1px;
+        border-color: root.recording ? #5b2428 : #243240;
+
+        Rectangle {
+            x: 11px;
+            y: (parent.height - 7px) / 2;
+            width: 7px;
+            height: 7px;
+            border-radius: 4px;
+            background: root.recording
+                ? (root.rec-pulse ? #f87171 : #ef4444)
+                : #34d399;
+        }
+
+        Text {
+            x: 25px;
+            y: 0;
+            width: parent.width - 34px;
+            height: parent.height;
+            text: root.status-text;
+            color: root.recording ? #fca5a5 : #cbd5e1;
+            font-size: 11px;
+            vertical-alignment: center;
+            horizontal-alignment: left;
+            overflow: TextOverflow.elide;
+            wrap: no-wrap;
+        }
+    }
+
+    // ── 取景框舞台 ───────────────────────────────────────────────
+    Rectangle {
+        x: 16px;
+        y: 58px;
+        width: parent.width - 32px;
+        height: 336px;
+        border-radius: 20px;
+        background: #111820;
+        border-width: 1px;
+        border-color: root.recording ? #3b2a2e : #22303c;
+        clip: true;
+
+        // 舞台左上：录制对象胶囊
+        Rectangle {
+            x: 14px;
+            y: 14px;
+            width: parent.width - 28px - 136px;
+            height: 30px;
+            border-radius: 10px;
+            background: #16202a;
+            border-width: 1px;
+            border-color: root.show-targets ? #2dd4a7 : #2b3946;
+
+            Text {
+                x: 12px;
+                y: 0;
+                width: parent.width - 58px;
+                height: parent.height;
+                text: root.current-target;
+                color: #e2e8f0;
+                font-size: 11.5px;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                overflow: TextOverflow.elide;
+                wrap: no-wrap;
+            }
+
+            Text {
+                x: parent.width - 46px;
+                y: 0;
+                width: 34px;
+                height: parent.height;
+                text: "切换";
+                color: #7fe3cb;
+                font-size: 10.5px;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+
+            TouchArea {
+                clicked => { root.show-targets = !root.show-targets; }
+            }
+        }
+
+        // 舞台右上：画质分段胶囊
+        Rectangle {
+            x: parent.width - 14px - 128px;
+            y: 14px;
+            width: 128px;
+            height: 30px;
+            border-radius: 10px;
+            background: #0e151c;
+            border-width: 1px;
+            border-color: #26323e;
+
+            Rectangle {
+                x: 2px;
+                y: 2px;
+                width: 61px;
+                height: 24px;
+                border-radius: 7px;
+                background: root.quality == 0 ? #12332f : transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "1080p";
+                    color: root.quality == 0 ? #f1f5f9 : #7c8b9a;
+                    font-size: 11px;
+                    font-weight: root.quality == 0 ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.quality = 0; }
+                }
+            }
+
+            Rectangle {
+                x: 65px;
+                y: 2px;
+                width: 61px;
+                height: 24px;
+                border-radius: 7px;
+                background: root.quality == 1 ? #12332f : transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "720p";
+                    color: root.quality == 1 ? #f1f5f9 : #7c8b9a;
+                    font-size: 11px;
+                    font-weight: root.quality == 1 ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.quality = 1; }
+                }
+            }
+        }
+
+        // 取景画面
+        Rectangle {
+            x: 14px;
+            y: 52px;
+            width: parent.width - 28px;
+            height: 194px;
+            border-radius: 16px;
+            background: #0b1117;
+            border-width: 1px;
+            border-color: root.recording ? #2f5b4e : #22303c;
+
+            // 四角取景标记
+            Rectangle { x: 14px; y: 14px; width: 18px; height: 2px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: 14px; y: 14px; width: 2px; height: 18px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: parent.width - 32px; y: 14px; width: 18px; height: 2px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: parent.width - 16px; y: 14px; width: 2px; height: 18px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: 14px; y: parent.height - 16px; width: 18px; height: 2px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: 14px; y: parent.height - 32px; width: 2px; height: 18px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: parent.width - 32px; y: parent.height - 16px; width: 18px; height: 2px; background: root.recording ? #34d399 : #3d5163; }
+            Rectangle { x: parent.width - 16px; y: parent.height - 32px; width: 2px; height: 18px; background: root.recording ? #34d399 : #3d5163; }
+
+            // 状态徽标
+            Rectangle {
+                x: (parent.width - 96px) / 2;
+                y: 40px;
+                width: 96px;
+                height: 22px;
+                border-radius: 11px;
+                background: root.recording ? #35161a : #10232a;
+                border-width: 1px;
+                border-color: root.recording ? #b24a4a : #2b6f62;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.recording ? "REC" : "READY";
+                    color: root.recording ? #fca5a5 : #7fe3cb;
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: 1.4px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // 当前目标名
+            Text {
+                x: 24px;
+                y: 74px;
+                width: parent.width - 48px;
+                height: 32px;
+                text: root.current-target;
+                color: #f8fafc;
+                font-size: 19px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: TextOverflow.elide;
+                wrap: no-wrap;
+            }
+
+            // 提示语
+            Text {
+                x: 24px;
+                y: 112px;
+                width: parent.width - 48px;
+                height: 22px;
+                text: root.recording ? "再次点击圆钮，停止并保存" : "点击下方圆钮开始录制";
+                color: #7f8c9a;
+                font-size: 11.5px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // 三颗选项旋钮
+        OptionDial {
+            x: 14px;
+            y: 256px;
+            width: (parent.width - 28px) / 3;
+            label: "鼠标光标";
+            checked: root.opt-cursor;
+            toggled => { root.opt-cursor = !root.opt-cursor; }
+        }
+
+        OptionDial {
+            x: 14px + (parent.width - 28px) / 3;
+            y: 256px;
+            width: (parent.width - 28px) / 3;
+            label: "系统声音";
+            checked: root.opt-sysaudio;
+            toggled => { root.opt-sysaudio = !root.opt-sysaudio; }
+        }
+
+        OptionDial {
+            x: 14px + (parent.width - 28px) * 2 / 3;
+            y: 256px;
+            width: (parent.width - 28px) / 3;
+            label: "麦克风";
+            checked: root.opt-mic;
+            toggled => { root.opt-mic = !root.opt-mic; }
+        }
+
+        // 目标选择抽屉：覆盖整个舞台
+        if root.show-targets : Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: #0f151b;
+            border-radius: 20px;
+
+            Text {
+                x: 18px;
+                y: 14px;
+                width: 240px;
+                height: 26px;
+                text: "选择录制对象";
+                color: #f1f5f9;
+                font-size: 15px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: 18px;
+                y: 39px;
+                width: parent.width - 100px;
+                height: 18px;
+                text: "点击任意屏幕或窗口即可切换";
+                color: #7f8c9a;
+                font-size: 10.5px;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                x: parent.width - 56px;
+                y: 12px;
+                width: 42px;
+                height: 28px;
+                border-radius: 9px;
+                background: #18232d;
+                border-width: 1px;
+                border-color: #2b3946;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "关闭";
+                    color: #a9b6c4;
+                    font-size: 10.5px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.show-targets = false; }
+                }
+            }
+
+            Flickable {
+                x: 14px;
+                y: 66px;
+                width: parent.width - 28px;
+                height: parent.height - 80px;
+
+                viewport := VerticalLayout {
+                    width: parent.width;
+                    spacing: 6px;
+
+                    for t[idx] in root.targets : TargetRow {
+                        label: t;
+                        selected: idx == root.target-index;
+                        clicked => {
+                            root.target-index = idx;
+                            root.target_selected(idx);
+                            root.show-targets = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 底部快门区 ───────────────────────────────────────────────
+    // 左：保存位置
+    Text {
+        x: 16px;
+        y: 428px;
+        width: 146px;
+        height: 16px;
+        text: "保存到";
+        color: #5f6b78;
+        font-size: 10px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 16px;
+        y: 445px;
+        width: 146px;
+        height: 20px;
+        text: root.output-display;
+        color: #a9b6c4;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: TextOverflow.elide;
+        wrap: no-wrap;
+    }
+
+    Rectangle {
+        x: 16px;
+        y: 468px;
+        width: 54px;
+        height: 24px;
+        border-radius: 8px;
+        background: #141c24;
+        border-width: 1px;
+        border-color: #26323e;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: "更改…";
+            color: #7fe3cb;
+            font-size: 10px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => { root.browse_folder_requested(); }
+        }
+    }
+
+    // 中：大圆盘快门
+    Rectangle {
+        x: (parent.width - 96px) / 2;
+        y: 398px;
+        width: 96px;
+        height: 96px;
+        border-radius: 48px;
+        background: transparent;
+        border-width: 2px;
+        border-color: root.recording
+            ? (root.rec-pulse ? #34d399 : #1c735b)
+            : #4a2226;
+
+        Rectangle {
+            x: 8px;
+            y: 8px;
+            width: 80px;
+            height: 80px;
+            border-radius: 40px;
+            background: root.recording ? #10b981 : #ef4444;
+            border-width: 2px;
+            border-color: root.recording ? #6ee7b7 : #fca5a5;
+
+            // 录音中：方形停止图标
+            if root.recording : Rectangle {
+                x: (parent.width - 18px) / 2;
+                y: (parent.height - 18px) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: 4px;
+                background: #ffffff;
+            }
+
+            // 待机：圆形录制图标
+            if !root.recording : Rectangle {
+                x: (parent.width - 22px) / 2;
+                y: (parent.height - 22px) / 2;
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: #ffffff;
+            }
+        }
+
+        TouchArea {
+            clicked => {
+                if (root.recording) { root.stop_requested(); } else { root.start_requested(); }
+            }
+        }
+    }
+
+    Text {
+        x: 0;
+        y: 494px;
+        width: parent.width;
+        height: 20px;
+        text: root.recording ? "停止并保存" : "开始录制";
+        color: #f1f5f9;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // 右：打开输出文件夹
+    Rectangle {
+        x: parent.width - 16px - 92px;
+        y: 448px;
+        width: 92px;
+        height: 34px;
+        border-radius: 10px;
+        background: #17212b;
+        border-width: 1px;
+        border-color: #2a3947;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: "打开文件夹";
+            color: #cbd5e1;
+            font-size: 11px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => { root.open_folder_requested(); }
+        }
+    }
+}
